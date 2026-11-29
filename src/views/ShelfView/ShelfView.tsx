@@ -53,7 +53,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
     const loadAllData = useCallback(async () => {
         const storedKeys = await keys();
 
-        // 1. Muat daftar buku lokal
+        // 1. Load local books
         let parsedLocal: BookMeta[] = [];
         const localMeta = localStorage.getItem("ThabReader-library");
         if (localMeta) {
@@ -64,7 +64,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             setLocalBooks(parsedLocal);
         }
 
-        // 2. Muat daftar buku Drive
+        // 2. Load Drive books metadata
         let parsedDrive: BookMeta[] = [];
         const driveMeta = localStorage.getItem("ThabReader-drive-library");
         if (driveMeta) {
@@ -72,11 +72,11 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             setDriveBooks(parsedDrive);
         }
 
-        // Peta metadata buku untuk mencocokkan judul & mimeType
+        const localIds = new Set(parsedLocal.map((b) => b.id));
         const bookMap = new Map<string, BookMeta>();
         [...parsedDrive, ...parsedLocal].forEach((b) => bookMap.set(b.id, b));
 
-        // 3. Muat seluruh highlight dari IndexedDB (*-highlights)
+        // 3. Load highlights only for existing local books; clean up orphaned highlights
         const highlightKeys = storedKeys.filter(
             (k): k is string =>
                 typeof k === "string" && k.endsWith("-highlights"),
@@ -85,6 +85,11 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
         const collected: ShelfHighlightItem[] = [];
         for (const hKey of highlightKeys) {
             const bookId = hKey.replace(/-highlights$/, "");
+            if (!localIds.has(bookId)) {
+                await del(hKey);
+                continue;
+            }
+
             const items = await get<BookHighlight[]>(hKey);
             if (!Array.isArray(items)) continue;
 
@@ -92,7 +97,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             items.forEach((hl) => {
                 collected.push({
                     ...hl,
-                    bookName: meta?.name || "Buku Lokal",
+                    bookName: meta?.name || "Local Book",
                     mimeType:
                         meta?.mimeType ||
                         (hl.page ? "application/pdf" : "application/epub+zip"),
@@ -134,7 +139,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                     setBannerError(
                         error instanceof Error
                             ? error.message
-                            : "Gagal sinkronisasi Drive.",
+                            : "Failed to sync Google Drive.",
                     );
                 } finally {
                     setIsSyncing(false);
@@ -193,7 +198,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                 setBannerError(
                     error instanceof Error
                         ? error.message
-                        : "Gagal mengunduh file.",
+                        : "Failed to download file.",
                 );
             } finally {
                 setDownloadingId(null);
@@ -219,11 +224,12 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             onOpenBook(book);
         } else {
             setBannerError(
-                "File buku tidak ditemukan di penyimpanan lokal. Silakan unduh ulang.",
+                "Book file not found locally. Please delete this card and download again.",
             );
         }
     };
 
+    // Delete book along with its locations, reading progress, and all highlights
     const handleDeleteLocalBook = async (
         e: React.MouseEvent,
         bookId: string,
@@ -231,7 +237,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
         e.stopPropagation();
         if (
             !window.confirm(
-                "Hapus buku ini beserta cache lokasinya dari perangkat?",
+                "Delete this book and all of its highlights from your device?",
             )
         )
             return;
@@ -253,16 +259,15 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             });
             setAllHighlights((prev) => prev.filter((h) => h.bookId !== bookId));
         } catch {
-            setBannerError("Gagal menghapus buku dari penyimpanan lokal.");
+            setBannerError("Failed to delete book from local storage.");
         }
     };
 
-    // Aksi langsung dari tab Highlights
     const handleJumpToHighlight = async (item: ShelfHighlightItem) => {
         const blob = await get<Blob>(item.bookId);
         if (!blob) {
             setBannerError(
-                "Buku belum tersedia di perangkat. Unduh dari tab Drive terlebih dahulu.",
+                "Book is not downloaded locally. Download it from the Drive tab first.",
             );
             return;
         }
@@ -365,7 +370,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                         onClick={handleGoogleLogin}
                         disabled={isSyncing}
                         title="Sync Google Drive"
-                        className="w-max bg-[#333333] hover:bg-[#222222] border border-[#333333] text-white px-2.5 py-2 rounded-full font-semibold transition-colors disabled:opacity-50"
+                        className="w-max bg-current/15 hover:bg-current/25 border border-current/30 px-2.5 py-2 rounded-full font-semibold transition-colors disabled:opacity-50"
                     >
                         {isSyncing ? (
                             <AiOutlineSync className="animate-spin" size={18} />
@@ -388,7 +393,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                 </div>
             )}
 
-            {/* Search Buku & Highlight */}
+            {/* Search Bar */}
             <div className="mb-4">
                 <input
                     type="text"
@@ -396,14 +401,14 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={
                         activeTab === "highlights"
-                            ? "Cari kutipan, komentar, atau judul buku..."
-                            : "Cari judul buku di Library atau Drive..."
+                            ? "Search quotes, comments, or book titles..."
+                            : "Search books in Library or Drive..."
                     }
                     className="w-full sm:max-w-sm text-xs px-3.5 py-2 rounded-xl bg-current/5 border border-current/20 focus:outline-none"
                 />
             </div>
 
-            {/* Tab Navigasi: Library | Drive | Highlights */}
+            {/* Tabs: Library | Drive | Highlights */}
             <div className="flex gap-6 border-b border-current/25 mb-2 overflow-x-auto">
                 <button
                     onClick={() => setActiveTab("local")}

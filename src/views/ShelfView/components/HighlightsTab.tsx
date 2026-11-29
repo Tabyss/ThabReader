@@ -21,6 +21,13 @@ interface HighlightsTabProps {
   onDeleteHighlight: (bookId: string, highlightId: string) => void;
 }
 
+const COLOR_LABELS: Record<HighlightColor, string> = {
+  yellow: 'Yellow',
+  green: 'Green',
+  blue: 'Blue',
+  pink: 'Pink',
+};
+
 const HighlightsTab: React.FC<HighlightsTabProps> = ({
   highlights,
   onJumpToHighlight,
@@ -37,26 +44,26 @@ const HighlightsTab: React.FC<HighlightsTabProps> = ({
   if (highlights.length === 0) {
     return (
       <div className="h-40 flex items-center justify-center border-2 border-dashed border-current/40 rounded-2xl mt-6">
-        <p className="opacity-45 italic font-medium text-center text-sm px-4">
-          Belum ada highlight tersimpan. Buka buku dan blok kalimat untuk mulai menandai.
+        <p className="opacity-40 italic font-medium text-center text-sm px-4">
+          No highlights yet. Open a book and select text to highlight.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="mt-4 space-y-4">
-      {/* Filter Warna Highlight */}
+    <div className="mt-6 space-y-5">
+      {/* Color Filter */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={() => setColorFilter('all')}
-          className={`px-3 py-1 rounded-full text-xs font-bold border transition-all ${
+          className={`px-3 py-1 rounded-full text-[0.7rem] font-bold uppercase tracking-wider border transition-all ${
             colorFilter === 'all'
-              ? 'bg-current/15 border-current'
-              : 'border-current/20 opacity-60 hover:opacity-100'
+              ? 'border-current bg-current/10 opacity-100'
+              : 'border-current/25 opacity-55 hover:opacity-90'
           }`}
         >
-          Semua ({highlights.length})
+          All ({highlights.length})
         </button>
 
         {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((colorKey) => {
@@ -65,83 +72,94 @@ const HighlightsTab: React.FC<HighlightsTabProps> = ({
             <button
               key={colorKey}
               onClick={() => setColorFilter(colorKey)}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[0.7rem] font-bold uppercase tracking-wider border transition-all ${
                 colorFilter === colorKey
-                  ? 'bg-current/15 border-current'
-                  : 'border-current/20 opacity-65 hover:opacity-100'
+                  ? 'border-current bg-current/10 opacity-100'
+                  : 'border-current/25 opacity-55 hover:opacity-90'
               }`}
             >
               <span
                 className="w-2.5 h-2.5 rounded-full"
                 style={{ backgroundColor: HIGHLIGHT_COLORS[colorKey].hex }}
               />
-              {HIGHLIGHT_COLORS[colorKey].label} ({count})
+              {COLOR_LABELS[colorKey]} ({count})
             </button>
           );
         })}
       </div>
 
-      {/* Daftar Kartu Highlight */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Highlight Cards matching Library / Drive card aesthetic */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {filtered.map((item) => (
           <div
             key={item.id}
-            className="p-4 rounded-2xl bg-current/5 border border-current/15 border-l-4 flex flex-col justify-between gap-3"
-            style={{ borderLeftColor: HIGHLIGHT_COLORS[item.color].hex }}
+            className="group relative rounded-2xl border border-current/25 bg-current/[0.03] hover:bg-current/[0.06] transition-all p-4 flex flex-col justify-between gap-4"
           >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] opacity-65 font-semibold">
-                <span className="truncate">{item.bookName}</span>
-                <span className="shrink-0">
-                  {item.page ? `Hal. ${item.page}` : 'EPUB'}
+            <div className="space-y-3">
+              {/* Top Meta: Color Dot + Book Title + Location */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: HIGHLIGHT_COLORS[item.color].hex }}
+                  />
+                  <span className="text-[0.7rem] font-bold uppercase tracking-wider opacity-60 truncate">
+                    {item.bookName}
+                  </span>
+                </div>
+                <span className="text-[0.65rem] font-bold uppercase tracking-widest opacity-50 shrink-0">
+                  {item.page ? `Page ${item.page}` : 'EPUB'}
                 </span>
               </div>
 
+              {/* Quote */}
               <button
                 onClick={() => onJumpToHighlight(item)}
-                className="text-left text-sm italic leading-relaxed hover:underline block"
+                className="text-left text-sm font-medium italic leading-relaxed hover:underline block"
               >
                 "{item.quote}"
               </button>
 
+              {/* Comment Input */}
               <input
                 type="text"
                 value={item.comment}
-                placeholder="Tambahkan catatan atau komentar..."
+                placeholder="Add a note or comment..."
                 onChange={(e) =>
                   onUpdateHighlight(item.bookId, item.id, { comment: e.target.value })
                 }
-                className="w-full text-xs bg-current/5 border border-current/15 rounded-lg px-2.5 py-1.5 focus:outline-none"
+                className="w-full text-xs bg-transparent border-b border-current/20 focus:border-current py-1.5 focus:outline-none placeholder:opacity-40"
               />
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-current/10">
+            {/* Bottom Actions */}
+            <div className="flex items-center justify-between pt-2 border-t border-current/15">
               <div className="flex items-center gap-1.5">
                 {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((c) => (
                   <button
                     key={c}
                     onClick={() => onUpdateHighlight(item.bookId, item.id, { color: c })}
-                    title={HIGHLIGHT_COLORS[c].label}
-                    className={`w-4 h-4 rounded-full transition-transform ${
-                      item.color === c ? 'scale-125 ring-2 ring-current' : 'opacity-70'
+                    title={COLOR_LABELS[c]}
+                    className={`w-3.5 h-3.5 rounded-full transition-transform ${
+                      item.color === c ? 'scale-125 ring-1 ring-current' : 'opacity-65 hover:opacity-100'
                     }`}
                     style={{ backgroundColor: HIGHLIGHT_COLORS[c].hex }}
                   />
                 ))}
               </div>
 
-              <div className="flex items-center gap-3 text-xs font-semibold">
+              <div className="flex items-center gap-3 text-[0.7rem] font-bold uppercase tracking-wider">
                 <button
                   onClick={() => onJumpToHighlight(item)}
-                  className="opacity-80 hover:opacity-100 hover:underline"
+                  className="opacity-75 hover:opacity-100 hover:underline"
                 >
-                  Buka di Buku &rarr;
+                  Open &rarr;
                 </button>
                 <button
                   onClick={() => onDeleteHighlight(item.bookId, item.id)}
-                  className="text-red-500 hover:underline"
+                  className="text-red-500/85 hover:text-red-500 hover:underline"
                 >
-                  Hapus
+                  Delete
                 </button>
               </div>
             </div>

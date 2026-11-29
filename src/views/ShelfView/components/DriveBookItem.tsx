@@ -1,37 +1,63 @@
+import React from "react";
 import type { BookMeta } from "../../../App";
+import {
+    AiOutlineCheck,
+    AiOutlineCloudDownload,
+    AiOutlineLoading3Quarters,
+} from "react-icons/ai";
 
-const DriveBookItem: React.FC<{
+interface DriveBookItemProps {
     book: BookMeta;
     isDownloaded: boolean;
     isDownloading: boolean;
     onDownload: (book: BookMeta) => void;
-}> = ({ book, isDownloaded, isDownloading, onDownload }) => {
+}
+
+const DriveBookItem: React.FC<DriveBookItemProps> = ({
+    book,
+    isDownloaded,
+    isDownloading,
+    onDownload,
+}) => {
+    const isPdf = book.mimeType === "application/pdf";
+
     return (
-        <div className="flex justify-between items-center bg-[#D3D3D3] border border-[#222222] p-4 rounded-xl">
-            <div className="pr-4">
-                <h3 className="font-semibold text-sm line-clamp-1">
-                    {book.name}
-                </h3>
-                <p className="text-xs opacity-50 uppercase mt-1">
-                    {book.mimeType.includes("pdf")
-                        ? "PDF Document"
-                        : "EPUB eBook"}
-                </p>
+        <div className="rounded-2xl border border-current/25 bg-current/3 hover:bg-current/6 transition-all px-4 py-3.5 flex items-center justify-between gap-4">
+            <div className="min-w-0 flex items-center gap-3">
+                <span className="px-2 py-0.5 rounded-md border border-current/25 text-[0.65rem] font-bold uppercase tracking-wider opacity-75 shrink-0">
+                    {isPdf ? "PDF" : "EPUB"}
+                </span>
+                <p className="text-sm font-semibold truncate">{book.name}</p>
             </div>
+
             <button
                 onClick={() => onDownload(book)}
-                disabled={isDownloading || isDownloaded}
-                className={`shrink-0 px-5 py-2 rounded-lg text-sm font-bold transition-all ${
+                disabled={isDownloaded || isDownloading}
+                className={`shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[0.7rem] font-bold uppercase tracking-wider border transition-all ${
                     isDownloaded
-                        ? "bg-transparent text-green-500 border border-green-500/30"
-                        : "bg-white text-black hover:bg-gray-200"
+                        ? "border-current/20 opacity-50 cursor-default"
+                        : "border-current bg-current/10 hover:bg-current/20 disabled:opacity-50"
                 }`}
             >
-                {isDownloading
-                    ? "Loading..."
-                    : isDownloaded
-                      ? "Downloaded"
-                      : "Download"}
+                {isDownloading ? (
+                    <>
+                        <AiOutlineLoading3Quarters
+                            className="animate-spin"
+                            size={14}
+                        />
+                        <span>Downloading</span>
+                    </>
+                ) : isDownloaded ? (
+                    <>
+                        <AiOutlineCheck size={14} />
+                        <span>Saved</span>
+                    </>
+                ) : (
+                    <>
+                        <AiOutlineCloudDownload size={15} />
+                        <span>Download</span>
+                    </>
+                )}
             </button>
         </div>
     );
