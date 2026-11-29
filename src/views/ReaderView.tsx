@@ -34,13 +34,17 @@ const THEME_PALETTE: Record<Theme, { bg: string; fg: string }> = {
     light: { bg: "#D3D3D3", fg: "#333333" },
 };
 
-const applyEpubTheme = (rendition: Rendition, activeTheme: Theme) => {
+const applyEpubStyles = (
+    rendition: Rendition,
+    activeTheme: Theme,
+    activeFontSize: number,
+) => {
     const { bg, fg } = THEME_PALETTE[activeTheme];
     rendition.themes.select(activeTheme);
     rendition.themes.override("background", bg, true);
     rendition.themes.override("color", fg, true);
+    rendition.themes.fontSize(`${activeFontSize}px`);
 
-    // Force color override on rendered iframe documents (handles EPUBs with hardcoded text colors)
     const contentsList =
         (rendition.getContents() as unknown as Array<{
             document?: Document;
@@ -60,10 +64,14 @@ const applyEpubTheme = (rendition: Rendition, activeTheme: Theme) => {
       html, body {
         background-color: ${bg} !important;
         color: ${fg} !important;
+        font-size: ${activeFontSize}px !important;
       }
       body p, body span, body div, body li, body blockquote,
       body h1, body h2, body h3, body h4, body h5, body h6 {
         color: ${fg} !important;
+      }
+      body p, body li, body blockquote {
+        font-size: ${activeFontSize}px !important;
       }
     `;
     });
@@ -80,7 +88,11 @@ export const ReaderView: React.FC<ReaderProps> = ({
     const pdfSearchFnRef = useRef<
         ((q: string) => Promise<PdfSearchHit[]>) | null
     >(null);
+    const pdfNavRef = useRef<{ prev: () => void; next: () => void } | null>(
+        null,
+    );
     const themeRef = useRef<Theme>("oled");
+    const fontSizeRef = useRef<number>(18);
 
     const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
     const [jumpToPdfPage, setJumpToPdfPage] = useState<number | null>(null);
@@ -128,6 +140,7 @@ export const ReaderView: React.FC<ReaderProps> = ({
     } = useReaderState(fileId);
 
     themeRef.current = theme;
+    fontSizeRef.current = fontSize;
 
     const { highlights, addHighlight, updateHighlight, removeHighlight } =
         useHighlights(fileId);
@@ -168,6 +181,8 @@ export const ReaderView: React.FC<ReaderProps> = ({
         const init = async () => {
             setIsLoading(true);
             setPdfBlob(null);
+            pdfNavRef.current = null;
+            pdfSearchFnRef.current = null;
 
             const blob = await get<Blob>(fileId);
             if (!blob || !active) return;
@@ -205,19 +220,30 @@ export const ReaderView: React.FC<ReaderProps> = ({
                 });
             });
 
-            // Re-apply active theme whenever a new chapter/section renders
+            // Re-apply active theme & font size whenever a chapter renders
             localRendition.on("rendered", () => {
                 if (localRendition) {
-                    applyEpubTheme(localRendition, themeRef.current);
+                    applyEpubStyles(
+                        localRendition,
+                        themeRef.current,
+                        fontSizeRef.current,
+                    );
                 }
             });
 
-            applyEpubTheme(localRendition, themeRef.current);
-            localRendition.themes.fontSize(`${fontSize}px`);
+            applyEpubStyles(
+                localRendition,
+                themeRef.current,
+                fontSizeRef.current,
+            );
 
             await localRendition.display(currentLocation || undefined);
             if (active) {
-                applyEpubTheme(localRendition, themeRef.current);
+                applyEpubStyles(
+                    localRendition,
+                    themeRef.current,
+                    fontSizeRef.current,
+                );
                 setIsLoading(false);
             }
 
@@ -307,7 +333,7 @@ export const ReaderView: React.FC<ReaderProps> = ({
         });
     }, [highlights, isLoading, theme]);
 
-    // 3. ResizeObserver
+    // 3. ResizeObserver for EPUB container
     useEffect(() => {
         const container = viewerRef.current;
         if (!container) return;
@@ -335,13 +361,9 @@ export const ReaderView: React.FC<ReaderProps> = ({
     // 4. Real-time theme & font size updates
     useEffect(() => {
         if (renditionRef.current) {
-            applyEpubTheme(renditionRef.current, theme);
+            applyEpubStyles(renditionRef.current, theme, fontSize);
         }
-    }, [theme]);
-
-    useEffect(() => {
-        renditionRef.current?.themes.fontSize(`${fontSize}px`);
-    }, [fontSize]);
+    }, [theme, fontSize]);
 
     // 5. In-book search (EPUB & PDF)
     const handleSearch = useCallback(
@@ -408,6 +430,20 @@ export const ReaderView: React.FC<ReaderProps> = ({
         removeHighlight(id);
     };
 
+    const handleRegisterPdfSearch = useCallback(
+        (fn: (q: string) => Promise<PdfSearchHit[]>) => {
+            pdfSearchFnRef.current = fn;
+        },
+        [],
+    );
+
+    const handleRegisterPdfNav = useCallback(
+        (nav: { prev: () => void; next: () => void }) => {
+            pdfNavRef.current = nav;
+        },
+        [],
+    );
+
     const themeClasses = {
         oled: "bg-[#000000] text-[#E5E5E5]",
         sepia: "bg-[#F4ECD8] text-[#2C221E]",
@@ -458,11 +494,6 @@ export const ReaderView: React.FC<ReaderProps> = ({
                     >
                         Highlights ({highlights.length})
                     </button>
-                    {pdfBlob && (
-                        <button onClick={() => setShowSettings(true)}>
-                            Settings
-                        </button>
-                    )}
                     <button
                         onClick={handleDeleteCurrentBook}
                         className="text-red-500/85 hover:text-red-500"
@@ -473,9 +504,15 @@ export const ReaderView: React.FC<ReaderProps> = ({
                 </div>
             </div>
 
-            {/* Main Viewer: PDF vs EPUB */}
+            {/* Main Viewer: PDF & EPUB share identical container geometry and BottomNav */}
             {pdfBlob ? (
-                <div className={`w-full h-screen pt-8 ${getWrapperPadding()}`}>
+                <div
+                    className={`w-full transition-all duration-300 ${getWrapperPadding()}`}
+                    style={{
+                        height: "calc(100vh - 3rem)",
+                        marginTop: "2rem",
+                    }}
+                >
                     <PdfCanvasViewer
                         blob={pdfBlob}
                         theme={theme}
@@ -484,9 +521,8 @@ export const ReaderView: React.FC<ReaderProps> = ({
                         onProgressText={setProgressText}
                         onAddHighlight={addHighlight}
                         jumpToPage={jumpToPdfPage}
-                        onRegisterSearch={(fn) => {
-                            pdfSearchFnRef.current = fn;
-                        }}
+                        onRegisterSearch={handleRegisterPdfSearch}
+                        onRegisterNav={handleRegisterPdfNav}
                     />
                 </div>
             ) : (
@@ -508,16 +544,25 @@ export const ReaderView: React.FC<ReaderProps> = ({
                     >
                         <div ref={viewerRef} className="w-full h-full" />
                     </div>
-
-                    <BottomNav
-                        position={navPosition}
-                        onPrev={() => renditionRef.current?.prev()}
-                        onNext={() => renditionRef.current?.next()}
-                        onSettings={() => setShowSettings(true)}
-                        theme={theme}
-                    />
                 </>
             )}
+
+            {/* Unified Navigation Bar for both EPUB and PDF */}
+            <BottomNav
+                position={navPosition}
+                onPrev={() =>
+                    pdfBlob
+                        ? pdfNavRef.current?.prev()
+                        : renditionRef.current?.prev()
+                }
+                onNext={() =>
+                    pdfBlob
+                        ? pdfNavRef.current?.next()
+                        : renditionRef.current?.next()
+                }
+                onSettings={() => setShowSettings(true)}
+                theme={theme}
+            />
 
             {/* Highlight + Comment + Color Popover (EPUB) */}
             {pendingSelection && (
@@ -738,8 +783,8 @@ export const ReaderView: React.FC<ReaderProps> = ({
                     setFont={setFontSize}
                     brightness={brightness}
                     setBrightness={setBrightness}
-                    navPosition={!pdfBlob ? navPosition : undefined}
-                    setNavPosition={!pdfBlob ? setNavPosition : undefined}
+                    navPosition={navPosition}
+                    setNavPosition={setNavPosition}
                     onClose={() => setShowSettings(false)}
                 />
             )}
