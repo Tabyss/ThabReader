@@ -12,22 +12,19 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 const computeProgress = (book: BookMeta): number => {
-    const savedProgress = localStorage.getItem(`${book.id}-progress`);
-    if (savedProgress !== null) {
-        let parsed = parseFloat(savedProgress);
-        if (!Number.isNaN(parsed)) {
-            if (parsed > 0 && parsed <= 1) {
-                parsed = parsed * 100;
-            }
-            return Math.max(0, Math.min(100, Math.round(parsed)));
-        }
-    }
-
     if (book.mimeType.includes("pdf")) {
         const page = Number(localStorage.getItem(`${book.id}-pdf-page`)) || 0;
         const total = Number(localStorage.getItem(`${book.id}-pdf-total`)) || 0;
         if (page > 0 && total > 0) {
             return Math.max(0, Math.min(100, Math.round((page / total) * 100)));
+        }
+    }
+
+    const savedProgress = localStorage.getItem(`${book.id}-progress`);
+    if (savedProgress !== null) {
+        const parsed = parseFloat(savedProgress);
+        if (!Number.isNaN(parsed)) {
+            return Math.max(0, Math.min(100, Math.round(parsed)));
         }
     }
 
