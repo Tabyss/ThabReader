@@ -30,7 +30,7 @@ interface PdfCanvasViewerProps {
   blob: Blob;
   theme: Theme;
   initialPage: number;
-  onPageChange: (page: number) => void;
+  onPageChange: (page: number, totalPages?: number) => void;
   onProgressText: (text: string) => void;
   onAddHighlight: (item: Omit<BookHighlight, 'id' | 'bookId' | 'createdAt'>) => void;
   jumpToPage: number | null;
@@ -222,7 +222,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
     try {
       await task.promise;
-      onPageChange(pageNum);
+      onPageChange(pageNum, numPages);
       onProgressText(`${pageNum}/${numPages} page (${Math.round((pageNum / numPages) * 100)}%)`);
 
       const textContent = await page.getTextContent();

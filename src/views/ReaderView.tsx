@@ -155,10 +155,13 @@ export const ReaderView: React.FC<ReaderProps> = ({
             return;
 
         await del(fileId);
+        await del(`${fileId}-cover`);
         await del(`${fileId}-locations`);
         await del(`${fileId}-highlights`);
         localStorage.removeItem(`${fileId}-cfi`);
         localStorage.removeItem(`${fileId}-pdf-page`);
+        localStorage.removeItem(`${fileId}-pdf-total`);
+        localStorage.removeItem(`${fileId}-progress`);
 
         const localMeta = localStorage.getItem("ThabReader-library");
         if (localMeta) {
@@ -257,16 +260,18 @@ export const ReaderView: React.FC<ReaderProps> = ({
             });
 
             localRendition.on("relocated", (location: Location) => {
-                saveLocation(location.start.cfi);
                 if (localBook && localBook.locations.length() > 0) {
                     const percent = localBook.locations.percentageFromCfi(
                         location.start.cfi,
                     );
+                    saveLocation(location.start.cfi, percent);
                     const total = localBook.locations.length();
                     const current = Math.max(1, Math.round(percent * total));
                     setProgressText(
                         `${current}/${total} page (${Math.round(percent * 100)}%)`,
                     );
+                } else {
+                    saveLocation(location.start.cfi);
                 }
             });
 

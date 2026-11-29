@@ -35,7 +35,6 @@ export const useReaderState = (bookId?: string) => {
         setPdfPage(Number(localStorage.getItem(`${bookId}-pdf-page`)) || 1);
     }, [bookId]);
 
-    // Sinkronisasi real-time antar komponen (ShelfView <-> ReaderView)
     useEffect(() => {
         const syncFromStorage = () => {
             setThemeState(
@@ -74,19 +73,34 @@ export const useReaderState = (bookId?: string) => {
     }, []);
 
     const saveLocation = useCallback(
-        (cfi: string) => {
+        (cfi: string, percent?: number) => {
             if (!bookId) return;
             setCurrentLocation(cfi);
             localStorage.setItem(`${bookId}-cfi`, cfi);
+            if (typeof percent === "number" && !Number.isNaN(percent)) {
+                const clamped = Math.min(
+                    100,
+                    Math.max(0, Math.round(percent * 100)),
+                );
+                localStorage.setItem(`${bookId}-progress`, String(clamped));
+            }
         },
         [bookId],
     );
 
     const savePdfPage = useCallback(
-        (page: number) => {
+        (page: number, totalPages?: number) => {
             if (!bookId) return;
             setPdfPage(page);
-            localStorage.setItem(`${bookId}-pdf-page`, page.toString());
+            localStorage.setItem(`${bookId}-pdf-page`, String(page));
+            if (totalPages && totalPages > 0) {
+                localStorage.setItem(`${bookId}-pdf-total`, String(totalPages));
+                const pct = Math.min(
+                    100,
+                    Math.max(0, Math.round((page / totalPages) * 100)),
+                );
+                localStorage.setItem(`${bookId}-progress`, String(pct));
+            }
         },
         [bookId],
     );

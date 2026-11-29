@@ -244,10 +244,13 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
 
         try {
             await del(bookId);
+            await del(`${bookId}-cover`);
             await del(`${bookId}-locations`);
             await del(`${bookId}-highlights`);
             localStorage.removeItem(`${bookId}-cfi`);
             localStorage.removeItem(`${bookId}-pdf-page`);
+            localStorage.removeItem(`${bookId}-pdf-total`);
+            localStorage.removeItem(`${bookId}-progress`);
 
             setLocalBooks((prev) => {
                 const updatedLibrary = prev.filter((b) => b.id !== bookId);

@@ -93,7 +93,7 @@ const HighlightsTab: React.FC<HighlightsTabProps> = ({
         {filtered.map((item) => (
           <div
             key={item.id}
-            className="group relative rounded-2xl border border-current/25 bg-current/[0.03] hover:bg-current/[0.06] transition-all p-4 flex flex-col justify-between gap-4"
+            className="group relative rounded-2xl border border-current/25 bg-current/3 hover:bg-current/6 transition-all p-4 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3">
               {/* Top Meta: Color Dot + Book Title + Location */}
