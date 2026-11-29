@@ -358,9 +358,25 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
             className={`min-h-screen p-6 mx-auto transition-colors duration-300 ${shelfThemeClasses[theme]}`}
         >
             <header className="flex justify-between items-center pb-4 mb-4">
-                <h1 className="text-3xl font-bold tracking-tight">
-                    ThabReader
-                </h1>
+                <div className="flex items-center gap-3">
+                    <span
+                        aria-hidden="true"
+                        className="w-15 h-15 bg-current shrink-0 transition-colors duration-300"
+                        style={{
+                            WebkitMaskImage: "url(/favicon.svg)",
+                            maskImage: "url(/favicon.svg)",
+                            WebkitMaskRepeat: "no-repeat",
+                            maskRepeat: "no-repeat",
+                            WebkitMaskPosition: "center",
+                            maskPosition: "center",
+                            WebkitMaskSize: "contain",
+                            maskSize: "contain",
+                        }}
+                    />
+                    <h1 className="text-3xl font-bold tracking-tight">
+                        ThabReader
+                    </h1>
+                </div>
                 <div className="flex items-center gap-2">
                     <button
                         onClick={() => setShowSettings(true)}
