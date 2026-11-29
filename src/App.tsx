@@ -12,7 +12,7 @@ export default function App() {
     const [currentBook, setCurrentBook] = useState<BookMeta | null>(null);
 
     return (
-        <div className="min-h-screen bg-[#D3D3D3] font-sans antialiased">
+        <div className="min-h-screen font-sans antialiased">
             {currentBook ? (
                 <ReaderView
                     fileId={currentBook.id}

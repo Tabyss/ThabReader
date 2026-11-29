@@ -1,32 +1,106 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from "react";
 
-export type Theme = 'oled' | 'sepia' | 'night' | 'light';
+export type Theme = "oled" | "sepia" | "night" | "light";
 
-export const useReaderState = (bookId: string) => {
-  // Simpan posisi string CFI (bukan angka chapter lagi)
-  const [currentLocation, setCurrentLocation] = useState<string | null>(() => 
-    localStorage.getItem(`${bookId}-cfi`) || null
-  );
-  
-  const [theme, setTheme] = useState<Theme>(() => 
-    (localStorage.getItem('ThabReader-theme') as Theme) || 'oled'
-  );
-  
-  const [fontSize, setFontSize] = useState(() => 
-    Number(localStorage.getItem('ThabReader-fontSize')) || 18
-  );
+const SETTINGS_SYNC_EVENT = "thabreader-settings-sync";
 
-  // Auto-save setting
-  useEffect(() => {
-    localStorage.setItem('ThabReader-theme', theme);
-    localStorage.setItem('ThabReader-fontSize', fontSize.toString());
-  }, [theme, fontSize]);
+export const useReaderState = (bookId?: string) => {
+    const [currentLocation, setCurrentLocation] = useState<string | null>(() =>
+        bookId ? localStorage.getItem(`${bookId}-cfi`) || null : null,
+    );
 
-  // Fungsi simpan CFI dipanggil dari event listener epub.js
-  const saveLocation = (cfi: string) => {
-    setCurrentLocation(cfi);
-    localStorage.setItem(`${bookId}-cfi`, cfi);
-  };
+    const [pdfPage, setPdfPage] = useState<number>(() =>
+        bookId ? Number(localStorage.getItem(`${bookId}-pdf-page`)) || 1 : 1,
+    );
 
-  return { currentLocation, saveLocation, theme, setTheme, fontSize, setFontSize };
+    const [theme, setThemeState] = useState<Theme>(
+        () => (localStorage.getItem("ThabReader-theme") as Theme) || "oled",
+    );
+
+    const [fontSize, setFontSizeState] = useState<number>(
+        () => Number(localStorage.getItem("ThabReader-fontSize")) || 18,
+    );
+
+    const [brightness, setBrightnessState] = useState<number>(
+        () => Number(localStorage.getItem("ThabReader-brightness")) || 100,
+    );
+
+    useEffect(() => {
+        if (!bookId) {
+            setCurrentLocation(null);
+            setPdfPage(1);
+            return;
+        }
+        setCurrentLocation(localStorage.getItem(`${bookId}-cfi`) || null);
+        setPdfPage(Number(localStorage.getItem(`${bookId}-pdf-page`)) || 1);
+    }, [bookId]);
+
+    // Sinkronisasi real-time antar komponen (ShelfView <-> ReaderView)
+    useEffect(() => {
+        const syncFromStorage = () => {
+            setThemeState(
+                (localStorage.getItem("ThabReader-theme") as Theme) || "oled",
+            );
+            setFontSizeState(
+                Number(localStorage.getItem("ThabReader-fontSize")) || 18,
+            );
+            setBrightnessState(
+                Number(localStorage.getItem("ThabReader-brightness")) || 100,
+            );
+        };
+        window.addEventListener(SETTINGS_SYNC_EVENT, syncFromStorage);
+        return () =>
+            window.removeEventListener(SETTINGS_SYNC_EVENT, syncFromStorage);
+    }, []);
+
+    const setTheme = useCallback((next: Theme) => {
+        setThemeState(next);
+        localStorage.setItem("ThabReader-theme", next);
+        window.dispatchEvent(new Event(SETTINGS_SYNC_EVENT));
+    }, []);
+
+    const setFontSize = useCallback((next: number) => {
+        const clamped = Math.min(32, Math.max(12, next));
+        setFontSizeState(clamped);
+        localStorage.setItem("ThabReader-fontSize", clamped.toString());
+        window.dispatchEvent(new Event(SETTINGS_SYNC_EVENT));
+    }, []);
+
+    const setBrightness = useCallback((next: number) => {
+        const clamped = Math.min(115, Math.max(45, next));
+        setBrightnessState(clamped);
+        localStorage.setItem("ThabReader-brightness", clamped.toString());
+        window.dispatchEvent(new Event(SETTINGS_SYNC_EVENT));
+    }, []);
+
+    const saveLocation = useCallback(
+        (cfi: string) => {
+            if (!bookId) return;
+            setCurrentLocation(cfi);
+            localStorage.setItem(`${bookId}-cfi`, cfi);
+        },
+        [bookId],
+    );
+
+    const savePdfPage = useCallback(
+        (page: number) => {
+            if (!bookId) return;
+            setPdfPage(page);
+            localStorage.setItem(`${bookId}-pdf-page`, page.toString());
+        },
+        [bookId],
+    );
+
+    return {
+        currentLocation,
+        saveLocation,
+        pdfPage,
+        savePdfPage,
+        theme,
+        setTheme,
+        fontSize,
+        setFontSize,
+        brightness,
+        setBrightness,
+    };
 };
