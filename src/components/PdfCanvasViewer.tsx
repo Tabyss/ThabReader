@@ -67,16 +67,16 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [pageNum, setPageNum] = useState<number>(initialPage || 1);
   const [numPages, setNumPages] = useState<number>(0);
-  const [fitMode, setFitMode] = useState<PdfFitMode>('fit-width');
+  const [fitMode, setFitMode] = useState<PdfFitMode>('fit-page');
   const [zoom, setZoom] = useState<number>(1);
   const [renderError, setRenderError] = useState<string | null>(null);
 
-  // Direct text selection popover state (matching EPUB highlight UX)
+  // Highlight / Page Note popover state
   const [selectedQuote, setSelectedQuote] = useState<string>('');
   const [commentText, setCommentText] = useState<string>('');
   const [selectedColor, setSelectedColor] = useState<HighlightColor>('yellow');
 
-  // 1. Load PDF document with proper font & CMap configuration so text never renders blank
+  // 1. Load PDF document with WASM (JPX/JBIG2 image decoders), CMap, and standard fonts
   useEffect(() => {
     let active = true;
     let loadingTask: PDFDocumentLoadingTask | null = null;
@@ -89,13 +89,13 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         const buffer = await blob.arrayBuffer();
         if (!active) return;
 
-        const pdfjsVersion = pdfjsLib.version || '5.0.0';
+        const version = pdfjsLib.version;
         loadingTask = pdfjsLib.getDocument({
-          data: buffer,
-          cMapUrl: `https://unpkg.com/pdfjs-dist@${pdfjsVersion}/cmaps/`,
+          data: new Uint8Array(buffer),
+          wasmUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/wasm/`,
+          cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/cmaps/`,
           cMapPacked: true,
-          standardFontDataUrl: `https://unpkg.com/pdfjs-dist@${pdfjsVersion}/standard_fonts/`,
-          useSystemFonts: true,
+          standardFontDataUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/standard_fonts/`,
         });
 
         docInstance = await loadingTask.promise;
@@ -128,7 +128,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     };
   }, [blob]);
 
-  // 2. Register Prev / Next controls to shared BottomNav (same as EPUB)
+  // 2. Register Prev / Next controls to shared BottomNav
   useEffect(() => {
     if (!onRegisterNav) return;
     onRegisterNav({
@@ -137,7 +137,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     });
   }, [onRegisterNav, numPages]);
 
-  // 3. Register full-text search to ReaderView
+  // 3. Register full-text search
   useEffect(() => {
     if (!pdfDoc || !onRegisterSearch) return;
 
@@ -181,12 +181,16 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const renderPage = useCallback(async () => {
     if (!pdfDoc || !canvasRef.current || !containerRef.current) return;
 
-    renderTaskRef.current?.cancel();
+    if (renderTaskRef.current) {
+      renderTaskRef.current.cancel();
+      renderTaskRef.current = null;
+    }
+
     const page = await pdfDoc.getPage(pageNum);
 
     const baseViewport = page.getViewport({ scale: 1 });
-    const availW = Math.max(240, containerRef.current.clientWidth - 24);
-    const availH = Math.max(240, containerRef.current.clientHeight - 16);
+    const availW = Math.max(240, containerRef.current.clientWidth - 32);
+    const availH = Math.max(240, containerRef.current.clientHeight - 24);
 
     const baseScale =
       fitMode === 'fit-width'
@@ -194,29 +198,25 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         : Math.min(availW / baseViewport.width, availH / baseViewport.height);
 
     const finalScale = Math.max(0.4, baseScale * zoom);
-    const viewport = page.getViewport({ scale: finalScale });
     const dpr = window.devicePixelRatio || 1;
+    const viewport = page.getViewport({ scale: finalScale });
+    const scaledViewport = page.getViewport({ scale: finalScale * dpr });
 
     const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = Math.floor(viewport.width * dpr);
-    canvas.height = Math.floor(viewport.height * dpr);
+    canvas.width = Math.floor(scaledViewport.width);
+    canvas.height = Math.floor(scaledViewport.height);
     canvas.style.width = `${Math.floor(viewport.width)}px`;
     canvas.style.height = `${Math.floor(viewport.height)}px`;
 
-    // Paint clean white page background before rendering glyphs so transparent text never disappears
-    ctx.save();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.restore();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const task = page.render({
       canvas,
       canvasContext: ctx,
-      viewport,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+      viewport: scaledViewport,
     });
     renderTaskRef.current = task;
 
@@ -229,7 +229,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const extracted = extractTextFromItems(textContent.items);
       textCacheRef.current.set(pageNum, extracted);
 
-      // Render selectable transparent TextLayer directly over the canvas
       if (textLayerRef.current) {
         textLayerRef.current.innerHTML = '';
         textLayerRef.current.style.width = `${Math.floor(viewport.width)}px`;
@@ -258,7 +257,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     void renderPage();
   }, [renderPage]);
 
-  // ResizeObserver for seamless layout adjustment when BottomNav position changes
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -274,7 +272,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     };
   }, [renderPage]);
 
-  // Capture drag-selected text from TextLayer
   const handleTextSelection = () => {
     const selection = window.getSelection()?.toString().trim();
     if (selection && selection.length > 1) {
@@ -292,7 +289,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full relative">
-      {/* Compact Fit & Zoom Controls matching minimalist reader UI */}
+      {/* Compact Fit, Zoom & Page Note Controls */}
       <div className="flex items-center justify-center gap-2 py-1 px-3 border-b border-current/15 text-[0.65rem] font-bold uppercase tracking-wider">
         <button
           onClick={() => setFitMode((m) => (m === 'fit-width' ? 'fit-page' : 'fit-width'))}
@@ -314,23 +311,33 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         >
           +
         </button>
+
+        <button
+          onClick={() => {
+            setSelectedQuote(`Page ${pageNum} Note`);
+            setCommentText('');
+          }}
+          className="ml-1 px-2.5 py-0.5 rounded border border-current/25 hover:bg-current/10"
+        >
+          + Note Page
+        </button>
       </div>
 
-      {/* Centered Canvas + Selectable Text Layer */}
+      {/* Centered Page Wrapper */}
       <div
         ref={containerRef}
         onMouseUp={handleTextSelection}
         onTouchEnd={handleTextSelection}
-        className="flex-1 overflow-auto flex justify-center items-start p-2 sm:p-4"
+        className="flex-1 w-full overflow-auto flex justify-center items-start p-3 sm:p-4"
       >
         {renderError ? (
           <div className="my-auto text-xs opacity-70">{renderError}</div>
         ) : (
-          <div className="relative shadow-lg">
+          <div className="relative mx-auto bg-white shadow-lg">
             <canvas
               ref={canvasRef}
               style={{ filter: canvasFilter }}
-              className="block rounded-xs"
+              className="block"
             />
             <div
               ref={textLayerRef}
@@ -340,7 +347,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         )}
       </div>
 
-      {/* Inline styles for PDF.js TextLayer positioning & transparent selection */}
       <style>{`
         .pdf-text-layer span,
         .pdf-text-layer br {
@@ -355,7 +361,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         }
       `}</style>
 
-      {/* Highlight + Comment + Color Popover (identical to EPUB) */}
+      {/* Highlight + Comment + Color Popover */}
       {selectedQuote && (
         <div className="fixed inset-x-4 bottom-16 z-50 max-w-md mx-auto p-4 rounded-2xl bg-neutral-900 text-white border border-white/15 shadow-2xl">
           <p className="text-xs italic opacity-80 line-clamp-2 mb-2">
