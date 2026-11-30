@@ -1,7 +1,7 @@
 import type { BookMeta } from "../App";
 
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
 const SCOPES = "https://www.googleapis.com/auth/drive.readonly";
+const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 
 const ALLOWED_MIME_TYPES = new Set(["application/epub+zip", "application/pdf"]);
 const MAX_FILE_SIZE_BYTES = 150 * 1024 * 1024; // 150 MB
@@ -22,6 +22,44 @@ export class DriveServiceError extends Error {
     }
 }
 
+const getClientId = (): string => {
+    const raw =
+        import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+        import.meta.env.GOOGLE_CLIENT_ID ||
+        "";
+    return String(raw).trim();
+};
+
+const ensureGoogleGisReady = (): Promise<void> => {
+    if ((window as any).google?.accounts?.oauth2) {
+        return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+        const existing = document.querySelector<HTMLScriptElement>(
+            `script[src="${GIS_SCRIPT_SRC}"]`,
+        );
+
+        if (existing) {
+            existing.addEventListener("load", () => resolve(), { once: true });
+            existing.addEventListener(
+                "error",
+                () => reject(new Error("GIS_LOAD_FAILED")),
+                { once: true },
+            );
+            return;
+        }
+
+        const script = document.createElement("script");
+        script.src = GIS_SCRIPT_SRC;
+        script.async = true;
+        script.defer = true;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error("GIS_LOAD_FAILED"));
+        document.head.appendChild(script);
+    });
+};
+
 const escapeDriveQueryValue = (value: string): string => {
     return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 };
@@ -29,7 +67,7 @@ const escapeDriveQueryValue = (value: string): string => {
 const assertDriveResponse = (response: Response, fallbackMessage: string) => {
     if (response.status === 401 || response.status === 403) {
         throw new DriveServiceError(
-            "Sesi Google Drive kedaluwarsa atau izin ditolak.",
+            "Google Drive session expired or permission denied.",
             "AUTH_EXPIRED",
         );
     }
@@ -41,16 +79,38 @@ const assertDriveResponse = (response: Response, fallbackMessage: string) => {
     }
 };
 
-export const initGoogleAuth = (
+export const initGoogleAuth = async (
     onSuccess: (token: string) => void,
     onError?: (error: DriveServiceError) => void,
 ) => {
-    const googleApi = (window as any).google;
-
-    if (!CLIENT_ID || !googleApi?.accounts?.oauth2) {
+    const clientId = getClientId();
+    if (!clientId) {
         onError?.(
             new DriveServiceError(
-                "Layanan Google Sign-In belum siap atau VITE_GOOGLE_CLIENT_ID belum diatur.",
+                "GOOGLE_CLIENT_ID is empty in build. Check Vercel Environment Variables and redeploy.",
+                "NETWORK_ERROR",
+            ),
+        );
+        return;
+    }
+
+    try {
+        await ensureGoogleGisReady();
+    } catch {
+        onError?.(
+            new DriveServiceError(
+                "Failed to load Google Sign-In script (check internet connection or disable ad-blocker).",
+                "NETWORK_ERROR",
+            ),
+        );
+        return;
+    }
+
+    const googleApi = (window as any).google;
+    if (!googleApi?.accounts?.oauth2) {
+        onError?.(
+            new DriveServiceError(
+                "Google OAuth2 library is not available in window.google.",
                 "NETWORK_ERROR",
             ),
         );
@@ -63,15 +123,15 @@ export const initGoogleAuth = (
             isSettled = true;
             onError?.(
                 new DriveServiceError(
-                    "Autentikasi Google dibatalkan atau waktu habis.",
+                    "Google authentication cancelled or timed out.",
                     "AUTH_CANCELLED",
                 ),
             );
         }
-    }, 30000);
+    }, 60000);
 
     const client = googleApi.accounts.oauth2.initTokenClient({
-        client_id: CLIENT_ID,
+        client_id: clientId,
         scope: SCOPES,
         callback: (response: any) => {
             if (isSettled) return;
@@ -82,7 +142,7 @@ export const initGoogleAuth = (
                 onError?.(
                     new DriveServiceError(
                         response?.error_description ||
-                            "Autentikasi Google gagal atau dibatalkan.",
+                            "Google authentication failed or was cancelled.",
                         "AUTH_CANCELLED",
                     ),
                 );
@@ -97,14 +157,14 @@ export const initGoogleAuth = (
             window.clearTimeout(timeoutId);
             onError?.(
                 new DriveServiceError(
-                    "Jendela login Google ditutup sebelum selesai.",
+                    "Google Sign-In popup was closed before completion.",
                     "AUTH_CANCELLED",
                 ),
             );
         },
     });
 
-    client.requestAccessToken();
+    client.requestAccessToken({ prompt: "" });
 };
 
 export const fetchDriveFiles = async (
@@ -118,11 +178,11 @@ export const fetchDriveFiles = async (
         `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(folderQuery)}&fields=files(id,name)&pageSize=5`,
         { headers: { Authorization: `Bearer ${token}` } },
     );
-    assertDriveResponse(folderResponse, "Gagal mencari folder di Google Drive");
+    assertDriveResponse(folderResponse, "Failed to locate folder in Google Drive");
 
     const folderData = await folderResponse.json();
     if (!folderData.files || folderData.files.length === 0) {
-        console.warn(`Folder "${folderName}" tidak ditemukan di Google Drive.`);
+        console.warn(`Folder "${folderName}" not found in Google Drive.`);
         return { files: [] };
     }
 
@@ -133,7 +193,7 @@ export const fetchDriveFiles = async (
         `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(fileQuery)}&fields=files(id,name,mimeType)&orderBy=name`,
         { headers: { Authorization: `Bearer ${token}` } },
     );
-    assertDriveResponse(fileResponse, "Gagal mengambil daftar buku");
+    assertDriveResponse(fileResponse, "Failed to fetch book list");
 
     const fileData = await fileResponse.json();
     const sanitizedFiles: BookMeta[] = (fileData.files || [])
@@ -153,22 +213,21 @@ export const downloadDriveFile = async (
 ): Promise<Blob> => {
     if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) {
         throw new DriveServiceError(
-            "Format ID file tidak valid.",
+            "Invalid file ID format.",
             "INVALID_FILE",
         );
     }
 
-    // Validasi metadata ukuran & tipe file sebelum unduh konten penuh
     const metaResponse = await fetch(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=size,mimeType`,
         { headers: { Authorization: `Bearer ${token}` } },
     );
-    assertDriveResponse(metaResponse, "Gagal memeriksa metadata file");
+    assertDriveResponse(metaResponse, "Failed to check file metadata");
 
     const meta = await metaResponse.json();
     if (!ALLOWED_MIME_TYPES.has(meta.mimeType)) {
         throw new DriveServiceError(
-            "Tipe file tidak didukung. Hanya EPUB dan PDF yang diizinkan.",
+            "Unsupported file type. Only EPUB and PDF are allowed.",
             "INVALID_FILE",
         );
     }
@@ -176,7 +235,7 @@ export const downloadDriveFile = async (
     const fileSize = Number(meta.size || 0);
     if (fileSize > MAX_FILE_SIZE_BYTES) {
         throw new DriveServiceError(
-            "Ukuran file melebihi batas aman 150 MB.",
+            "File size exceeds the 150 MB limit.",
             "INVALID_FILE",
         );
     }
@@ -185,7 +244,7 @@ export const downloadDriveFile = async (
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
         { headers: { Authorization: `Bearer ${token}` } },
     );
-    assertDriveResponse(response, "Gagal mengunduh file dari Google Drive");
+    assertDriveResponse(response, "Failed to download file from Google Drive");
 
     const rawBlob = await response.blob();
     return new Blob([rawBlob], { type: meta.mimeType });
