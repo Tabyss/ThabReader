@@ -1,6 +1,6 @@
 import type { BookMeta } from "../App";
 
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+const CLIENT_ID = import.meta.env.GOOGLE_CLIENT_ID;
 const SCOPES = "https://www.googleapis.com/auth/drive.readonly";
 
 const ALLOWED_MIME_TYPES = new Set(["application/epub+zip", "application/pdf"]);
@@ -50,7 +50,7 @@ export const initGoogleAuth = (
     if (!CLIENT_ID || !googleApi?.accounts?.oauth2) {
         onError?.(
             new DriveServiceError(
-                "Layanan Google Sign-In belum siap atau VITE_GOOGLE_CLIENT_ID belum diatur.",
+                "Layanan Google Sign-In belum siap atau GOOGLE_CLIENT_ID belum diatur.",
                 "NETWORK_ERROR",
             ),
         );
