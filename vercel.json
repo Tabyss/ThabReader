@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!privacy\\.html|terms\\.html|favicon\\.svg|assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

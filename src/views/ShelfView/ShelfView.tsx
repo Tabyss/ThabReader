@@ -498,6 +498,34 @@ export const ShelfView: React.FC<ShelfViewProps> = ({ onOpenBook }) => {
                     onClose={() => setShowSettings(false)}
                 />
             )}
+
+            <footer className="mt-12 pt-4 border-t border-current/15 flex flex-wrap items-center justify-between gap-3 text-[0.7rem] opacity-65">
+                <span>ThabReader &mdash; EPUB &amp; PDF Reader</span>
+                <div className="flex items-center gap-4">
+                    <a
+                        href="/privacy"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, "", "/privacy");
+                            window.dispatchEvent(new PopStateEvent("popstate"));
+                        }}
+                        className="underline hover:opacity-100"
+                    >
+                        Privacy Policy
+                    </a>
+                    <a
+                        href="/terms"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, "", "/terms");
+                            window.dispatchEvent(new PopStateEvent("popstate"));
+                        }}
+                        className="underline hover:opacity-100"
+                    >
+                        Terms of Service
+                    </a>
+                </div>
+            </footer>
         </div>
     );
 };
